@@ -1,6 +1,6 @@
 # Despliegue del jardín en la devbox
 
-Web: **https://mijardin.devbox.org.es**. Mismo montaje que la escape room: clon que no se toca a mano, contenedor sin puertos publicados detrás de `devenv-caddy`, y cron que publica lo que llega a `main`.
+Web: **https://mijardin.devbox.org.es**. Vive en `/srv/produccion`, con las demás webs en producción (`/srv/dev/projects` es solo para los entornos de desarrollo). Mismo montaje que la escape room: clon que no se toca a mano, contenedor sin puertos publicados detrás de `devenv-caddy`, y cron que publica lo que llega a `main`.
 
 ## Resumen
 
@@ -11,8 +11,8 @@ desarrollo ──git push──► GitHub (main) ──cron cada 10 min──►
 | Qué | Dónde / valor |
 |---|---|
 | Servidor | `devbox`, usuario `ubuntu` (en el grupo `docker`) |
-| Clon del repo (solo para desplegar) | `/srv/mijardin` |
-| Carpeta de despliegue | `/srv/mijardin/despliegue` |
+| Clon del repo (solo para desplegar) | `/srv/produccion/mijardin` |
+| Carpeta de despliegue | `/srv/produccion/mijardin/despliegue` |
 | Repositorio | `dmolinagarcia/miJardin`, rama `main` (`JARDIN_RAMA` en `.env`), con la cuenta de GitHub ya autenticada del usuario `ubuntu` |
 | Contenedor | `mijardin` (imagen `mijardin:latest`, Node 22 alpine, puerto 8080 interno, sin dependencias) |
 | Puertos publicados | ninguno: solo Caddy llega al contenedor, por la red Docker compartida |
@@ -31,15 +31,15 @@ desarrollo ──git push──► GitHub (main) ──cron cada 10 min──►
 El usuario `ubuntu` ya está autenticado en GitHub, así que se clona directamente:
 
 ```bash
-sudo mkdir -p /srv/mijardin && sudo chown ubuntu: /srv/mijardin
-git clone git@github.com:dmolinagarcia/miJardin.git /srv/mijardin    # o https://github.com/… si usas gh / token
-git -C /srv/mijardin ls-remote origin main                           # tiene que responder
+sudo mkdir -p /srv/produccion/mijardin && sudo chown ubuntu: /srv/produccion/mijardin
+git clone git@github.com:dmolinagarcia/miJardin.git /srv/produccion/mijardin    # o https://github.com/… si usas gh / token
+git -C /srv/produccion/mijardin ls-remote origin main                           # tiene que responder
 ```
 
 El cron no tiene el agente SSH de tu sesión. Comprueba que `git fetch` funciona también sin él, con un entorno vacío como el del cron:
 
 ```bash
-env -i HOME="$HOME" PATH=/usr/bin:/bin git -C /srv/mijardin fetch --dry-run && echo "el cron podrá actualizar"
+env -i HOME="$HOME" PATH=/usr/bin:/bin git -C /srv/produccion/mijardin fetch --dry-run && echo "el cron podrá actualizar"
 ```
 
 Si falla (por ejemplo, porque tu clave SSH tiene frase de paso o solo vale con el agente reenviado al conectar), tienes dos salidas:
@@ -50,7 +50,7 @@ Si falla (por ejemplo, porque tu clave SSH tiene frase de paso o solo vale con e
 ### 2. Configuración
 
 ```bash
-cd /srv/mijardin/despliegue
+cd /srv/produccion/mijardin/despliegue
 cp .env.ejemplo .env && chmod 600 .env
 docker inspect devenv-caddy -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}'   # → CADDY_NETWORK
 openssl rand -base64 18                                                                    # → ADMIN_CLAVE
@@ -111,9 +111,9 @@ crontab -l | grep mijardin
 4. Si la versión nueva no arranca, vuelve al commit anterior y restaura la base de datos desde la copia. Lo que se haya guardado durante el intento se pierde: son segundos.
 5. En los dos casos, el commit queda marcado como fallido (`datos/.commit-fallido`) y el cron no lo reintenta hasta que llegue otro commit. Con `--forzar` se reintenta.
 
-> El clon de `/srv/mijardin` **no se toca a mano**. Si tiene cambios locales, `actualizar.sh` se niega a actualizar. Si alguien hace `push --force` a `main`, también se para y avisa.
+> El clon de `/srv/produccion/mijardin` **no se toca a mano**. Si tiene cambios locales, `actualizar.sh` se niega a actualizar. Si alguien hace `push --force` a `main`, también se para y avisa.
 
-## Comandos habituales (en `/srv/mijardin/despliegue`)
+## Comandos habituales (en `/srv/produccion/mijardin/despliegue`)
 
 ```bash
 ./actualizar.sh                      # publicar ya, sin esperar al cron
@@ -143,7 +143,7 @@ docker compose exec -e CLAVE='nueva-clave' mijardin node servidor/cli.js clave a
 ## Restaurar una copia a mano
 
 ```bash
-cd /srv/mijardin/despliegue
+cd /srv/produccion/mijardin/despliegue
 ls -lt datos/copias | head
 docker compose stop mijardin
 cp datos/copias/LA-COPIA.db datos/jardin.db && rm -f datos/jardin.db-wal datos/jardin.db-shm
@@ -154,7 +154,7 @@ docker compose start mijardin
 
 | Síntoma | Causa y solución |
 |---|---|
-| `couldn't find remote ref main` | Aún no hay rama `main` con este código en GitHub, o `JARDIN_RAMA` apunta a otra. `git -C /srv/mijardin ls-remote origin main`. |
+| `couldn't find remote ref main` | Aún no hay rama `main` con este código en GitHub, o `JARDIN_RAMA` apunta a otra. `git -C /srv/produccion/mijardin ls-remote origin main`. |
 | `Falta CADDY_NETWORK` | Rellénalo en `.env` con la red de `devenv-caddy` (paso 2). |
 | Bad gateway 502 | `mijardin` no está en la red de `CADDY_NETWORK` o no está `healthy`: `docker compose ps` y `logs`. |
 | El sitio no responde tras añadirlo | El fichero no acaba en `.caddy`, no está en `/srv/dev/caddy/sites`, o falta el `caddy reload`. |
@@ -166,6 +166,5 @@ docker compose start mijardin
 
 ## Pendiente de confirmar en la devbox
 
-- Que `mijardin.devbox.org.es` resuelve a la devbox (`dig +short mijardin.devbox.org.es`).
-- El valor de `CADDY_NETWORK` (el mismo que la escape room: `grep CADDY_NETWORK /srv/escaperoom2627/deploy/.env`).
-- Que `/srv/mijardin/despliegue/datos/copias` se copie fuera de la máquina, junto con los datos de la escape room.
+- El valor de `CADDY_NETWORK` (el mismo que la escape room: `grep CADDY_NETWORK /srv/produccion/escaperoom2627/deploy/.env`).
+- Que `/srv/produccion/mijardin/despliegue/datos/copias` se copie fuera de la máquina, junto con los datos de la escape room.
